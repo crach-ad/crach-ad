@@ -25,8 +25,8 @@ export async function sendAiSessionEmails(row: EmailRegistration, deps: Dependen
     try {
       await deps.send(messages[kind])
       await deps.markSent(field)
-    } catch {
-      failures.push(kind)
+    } catch (error) {
+      failures.push(`${kind} (${error instanceof Error ? error.message : "unknown error"})`)
     }
   }
   if (failures.length) throw new Error(`Email delivery incomplete: ${failures.join(", ")}`)

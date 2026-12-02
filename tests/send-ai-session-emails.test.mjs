@@ -40,5 +40,5 @@ test('a failed receipt write is surfaced so it can be reconciled and retried', a
   await assert.rejects(sendAiSessionEmails(row, {
     send: async () => {},
     markSent: async () => { throw new Error('database unavailable') },
-  }), /notification, confirmation/)
+  }), /notification \(database unavailable\), confirmation \(database unavailable\)/)
 })

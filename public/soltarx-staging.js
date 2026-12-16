@@ -126,7 +126,16 @@
       });
     }
 
+    function cardBusy(value) {
+      window.dispatchEvent(new CustomEvent("bookshop:card-busy", { detail: value }));
+    }
+    window.addEventListener("bookshop:order-cleared", function () {
+      orderRef = null;
+      show({ status: "unpaid" });
+      status.textContent = "";
+    });
     function show(result) {
+      cardBusy(false);
       checkOnly = result.status !== "unpaid";
       paid = result.status === "paid";
       button.disabled = false;
@@ -137,6 +146,7 @@
     }
 
     function unavailable() {
+      cardBusy(false);
       button.disabled = false;
       button.textContent = paid ? "Start a new test order" : checkOnly ? "Check payment status" : "Pay with card";
       status.textContent = checkOnly ? "Could not check payment. Try checking again." :
@@ -151,6 +161,7 @@
     }
 
     button.addEventListener("click", function () {
+      cardBusy(true);
       if (paid) {
         button.disabled = true;
         request("reset").then(function (result) {

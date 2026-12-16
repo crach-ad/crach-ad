@@ -4,6 +4,9 @@ import { readOrder, signOrder, type Order } from '@/lib/demo-store'
 
 import { CART_COOKIE, MAX_CART_CENTS, priceBookshop, readCart } from '@/lib/bookshop-cart'
 
+import { saleQr } from '@/lib/bookshop-sale-qr'
+
+const QR_COOKIE = 'crach_bookshop_test_one_qr'
 const BOOKSHOP_GATEWAY = '654e35a1'
 const ORDER_COOKIE = 'crach_bookshop_test_one_order'
 const PENDING_COOKIE = 'crach_bookshop_test_one_pending'
@@ -40,7 +43,7 @@ export async function POST(req: NextRequest) {
     const raw = await req.text()
     if (raw.length > 512) return reply({ error: 'Invalid request' }, 400)
     const { action, ref, outcome } = JSON.parse(raw)
-    if (action !== 'prepare' && action !== 'status' && action !== 'reset') {
+    if (!['prepare', 'status', 'reset', 'in-store', 'edit-cart', 'resume-qr'].includes(action)) {
       return reply({ error: 'Invalid action' }, 400)
     }
 
@@ -54,6 +57,8 @@ export async function POST(req: NextRequest) {
       httpOnly: true, secure: protocol === 'https:', sameSite: 'strict' as const,
       path: '/api/soltarx/checkout', maxAge: WEEK,
     }
+    const qrActive = !!previous && req.cookies.get(QR_COOKIE)?.value === previous.ref
+    if (action === 'resume-qr' && !qrActive) return reply({ status: 'none' })
     if (previous && previousToken) {
       const submitted = action === 'status' && ref === previous.ref && outcome === 'submitted'
       const wasSubmitted = submitted || req.cookies.get(PENDING_COOKIE)?.value === previous.ref
@@ -64,7 +69,24 @@ export async function POST(req: NextRequest) {
       if (action === 'reset') {
         if (status !== 'paid') return reply({ error: 'Current payment is not confirmed.' }, 409)
         const response = reply({ status: 'unpaid' })
-        for (const name of [ORDER_COOKIE, PENDING_COOKIE]) response.cookies.set(name, '', { ...cookieOptions, maxAge: 0 })
+        for (const name of [ORDER_COOKIE, PENDING_COOKIE, QR_COOKIE]) response.cookies.set(name, '', { ...cookieOptions, maxAge: 0 })
+        return response
+      }
+      if (action === 'edit-cart') {
+        if (!qrActive || ref !== previous.ref) return reply({ error: 'Refresh to load the current order.' }, 409)
+        if (status === 'paid') return reply({ status, ref: previous.ref })
+        const result = await saleQr('cancel', previousToken, previous)
+        if (result.status !== 'cancelled') return reply({ status: 'pending', ref: previous.ref })
+        const response = reply(result)
+        for (const name of [ORDER_COOKIE, PENDING_COOKIE, QR_COOKIE]) response.cookies.set(name, '', { ...cookieOptions, maxAge: 0 })
+        return response
+      }
+      if (action === 'in-store' || action === 'resume-qr') {
+        if (status === 'paid' || wasSubmitted) return reply({ status, ref: previous.ref })
+        if (action === 'in-store' && ref !== previous.ref) return reply({ error: 'Refresh to load the current cart.' }, 409)
+        const result = await saleQr('open', previousToken, previous)
+        const response = reply({ ...result, ref: previous.ref })
+        if (result.status === 'qr') response.cookies.set(QR_COOKIE, previous.ref, cookieOptions)
         return response
       }
       if (action === 'status' || status !== 'unpaid') {

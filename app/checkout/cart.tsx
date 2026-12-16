@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Minus, Plus } from 'lucide-react'
 import { BOOKS, CART_COOKIE, MAX_CART_CENTS, priceBookshop, readCart, type BookId, type Cart as CartItems } from '@/lib/bookshop-cart'
+import { InStore } from './in-store'
 import './checkout.css'
 
 const CART_KEY = 'crach-books-cart-v2'
@@ -14,6 +15,7 @@ function syncCart(cart: CartItems) {
 export default function Cart() {
   const [cart, setCart] = useState<CartItems>({ 'quiet-atlas': 1 })
   const [loaded, setLoaded] = useState(false)
+  const [storeLocked, setStoreLocked] = useState(false)
   const paymentMount = useRef<HTMLDivElement>(null)
   const [paymentLoadError, setPaymentLoadError] = useState(false)
   const total = priceBookshop(cart).totalCents
@@ -30,7 +32,7 @@ export default function Cart() {
   }, [])
 
   function change(id: BookId, quantity: number) {
-    if (!loaded || quantity < 0 || quantity > 10) return
+    if (!loaded || storeLocked || quantity < 0 || quantity > 10) return
     const next = readCart({ ...cart, [id]: quantity })
     if (priceBookshop(next).totalCents > MAX_CART_CENTS) return
     syncCart(next)
@@ -64,7 +66,7 @@ export default function Cart() {
           {!count && <p className="tc-empty-note">Your book bag is empty. Add a title below.</p>}
           {BOOKS.map(book => {
             const quantity = cart[book.id] ?? 0
-            const canAdd = loaded && quantity < 10 && total + book.cents <= MAX_CART_CENTS
+            const canAdd = loaded && !storeLocked && quantity < 10 && total + book.cents <= MAX_CART_CENTS
             return <article className={`tc-product tc-product-${book.theme}`} key={book.id}>
               <div className="tc-art" aria-hidden="true"><div className="tc-book"><span>{book.author.toUpperCase()}</span><b>{book.title}</b><small>CRACH BOOKS</small></div></div>
               <div className="tc-product-info">
@@ -73,11 +75,11 @@ export default function Cart() {
                 <strong>{money(book.cents)} <small>USD / item</small></strong>
                 {quantity ? <div className="tc-controls">
                   <div className="tc-quantity" aria-label={`${book.title} quantity controls`}>
-                    <button aria-label={`Decrease ${book.title} quantity`} disabled={!loaded} onClick={() => change(book.id, quantity - 1)}><Minus size={16} /></button>
+                    <button aria-label={`Decrease ${book.title} quantity`} disabled={!loaded || storeLocked} onClick={() => change(book.id, quantity - 1)}><Minus size={16} /></button>
                     <output aria-label={`${book.title} quantity`}>{quantity}</output>
                     <button aria-label={`Increase ${book.title} quantity`} disabled={!canAdd} onClick={() => change(book.id, quantity + 1)}><Plus size={16} /></button>
                   </div>
-                  <button className="tc-remove" aria-label={`Remove ${book.title}`} disabled={!loaded} onClick={() => change(book.id, 0)}>Remove item</button>
+                  <button className="tc-remove" aria-label={`Remove ${book.title}`} disabled={!loaded || storeLocked} onClick={() => change(book.id, 0)}>Remove item</button>
                 </div> : <button className="tc-secondary" disabled={!canAdd} onClick={() => change(book.id, 1)}>Add {book.title} <Plus size={16} /></button>}
               </div>
             </article>
@@ -86,7 +88,8 @@ export default function Cart() {
         </section>
         <aside className="tc-summary" aria-label="Order summary"><p className="tc-eyebrow">THE DETAILS</p><h2>Order summary</h2><dl><div><dt>Subtotal</dt><dd>{money(total)}</dd></div><div><dt>Shipping & tax</dt><dd>$0.00</dd></div></dl>
           <div className="tc-total" aria-live="polite"><span>Total <small>USD</small></span><strong>{money(total)}</strong></div>
-          <div className="tc-embed" hidden={!count} ref={paymentMount} />
+          <div className="tc-embed" hidden={!count || storeLocked} ref={paymentMount} />
+          {loaded && <InStore hasItems={count > 0} onLock={setStoreLocked} />}
           {paymentLoadError && <p role="status">Checkout could not load. Refresh to try again.</p>}
           <p className="tc-powered">Test checkout · No real charges · $100.00 cart limit</p>
         </aside>

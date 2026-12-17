@@ -4,32 +4,21 @@ import { readOrder, signOrder, type Order } from '@/lib/demo-store'
 
 import { CART_COOKIE, MAX_CART_CENTS, priceBookshop, readCart } from '@/lib/bookshop-cart'
 
+import { verifyBookshopPayment } from '@/lib/bookshop-transaction-api'
 import { saleQr } from '@/lib/bookshop-sale-qr'
 
 const QR_COOKIE = 'crach_bookshop_test_one_qr'
 const BOOKSHOP_GATEWAY = '654e35a1'
 const ORDER_COOKIE = 'crach_bookshop_test_one_order'
 const PENDING_COOKIE = 'crach_bookshop_test_one_pending'
-const VERIFY_URL = 'https://master.soltarx.com/api/demo-store/verify'
 const WEEK = 7 * 86_400
 
 function reply(body: object, status = 200) {
-  return NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Payment-Verification': 'soltarx-transactions-v1' } })
 }
 
 async function verify(token: string) {
-  const response = await fetch(VERIFY_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-    cache: 'no-store',
-    signal: AbortSignal.timeout(12_000),
-  })
-  if (!response.ok) throw new Error('Verification unavailable')
-  const result = await response.json()
-  if (result.status === 'paid') return 'paid'
-  if (result.status === 'awaiting_payment') return 'unpaid'
-  return 'pending'
+  return verifyBookshopPayment(readOrder(token, BOOKSHOP_GATEWAY))
 }
 
 export async function POST(req: NextRequest) {
@@ -65,7 +54,7 @@ export async function POST(req: NextRequest) {
       // A browser event may only move an order to pending, never to paid.
       let status: string
       try { status = await verify(previousToken) } catch { status = 'pending' }
-      if (wasSubmitted && status === 'unpaid') status = 'pending'
+      if ((wasSubmitted || qrActive) && status === 'unpaid') status = 'pending'
       if (action === 'reset') {
         if (status !== 'paid') return reply({ error: 'Current payment is not confirmed.' }, 409)
         const response = reply({ status: 'unpaid' })
